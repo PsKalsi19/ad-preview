@@ -1,0 +1,262 @@
+<!-- save as previewer.html and open in a browser -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Creative Previewer (minimal)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root {
+      --frame-bg: #2f5660;
+      --control-bg: #2b2b2b;
+      --device-border: #333;
+    }
+    body { font-family: system-ui, -apple-system, Arial; background:#121212; color:#fff; margin:0; padding:18px; }
+    .app { max-width:1100px; margin:0 auto; display:grid; grid-template-columns: 320px 1fr; gap:18px; }
+    .controls { background:var(--control-bg); padding:16px; border-radius:10px; min-height:420px;}
+    label{display:block;margin:8px 0 4px;font-size:13px;color:#ddd}
+    select,input{width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#1b1b1b;color:#fff}
+    button{margin-top:8px;padding:10px;border-radius:8px;border:none;background:#ff4776;color:white;cursor:pointer}
+    .preview-area { background: #0f1214; padding:12px; border-radius:12px; display:flex;flex-direction:column; align-items:center;}
+    .device {
+      width:375px; height:812; border-radius:28px; background:linear-gradient(#123,#234); padding:12px;border:6px solid var(--device-border);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6); display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+      position:relative; overflow:hidden;
+    }
+    .device .screen {
+      width:100%; height:100%; background:var(--frame-bg); border-radius:14px; overflow:hidden; display:flex; align-items:center; justify-content:center;
+    }
+    .device .screen iframe{ width:100%; height:100%; border:0; display:block; }
+    .presets { display:flex; gap:8px; flex-wrap:wrap }
+    .preset-btn { padding:6px 8px; background:#222; border-radius:6px; cursor:pointer; font-size:13px; border:1px solid #3a3a3a}
+    .qr-preview { margin-top:12px; background:#121212;padding:8px;border-radius:8px}
+    .multi { display:flex; gap:12px; margin-top:12px; flex-wrap:wrap }
+    .muted { color:#aaa; font-size:13px }
+    .toprow { display:flex; gap:8px; align-items:center; justify-content:space-between}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="controls">
+      <div class="toprow">
+        <h3>Preview Controls</h3>
+        <div class="muted">Demo</div>
+      </div>
+
+      <label>Creative URL (HTML/image/video)</label>
+      <input id="creativeUrl" placeholder="https://cdn.example.com/creative.html" value="https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Candy_Crush_Saga_logo.svg/2560px-Candy_Crush_Saga_logo.svg.png">
+
+      <label>Presets</label>
+      <div class="presets" id="presets">
+        <button class="preset-btn" data-w="375" data-h="812">iPhone 13 (375x812)</button>
+        <button class="preset-btn" data-w="390" data-h="844">iPhone 14 (390x844)</button>
+        <button class="preset-btn" data-w="412" data-h="915">Pixel (412x915)</button>
+        <button class="preset-btn" data-w="768" data-h="1024">iPad (768x1024)</button>
+        <button class="preset-btn" data-w="320" data-h="568">Mobile Small</button>
+      </div>
+
+      <label>Width (px)</label>
+      <input id="width" type="number" value="375" />
+      <label>Height (px)</label>
+      <input id="height" type="number" value="812" />
+
+      <div class="multi">
+        <button id="applyBtn">Apply</button>
+        <button id="rotateBtn">Rotate</button>
+        <button id="openNew">Open preview in new tab</button>
+      </div>
+
+      <label style="margin-top:12px">Generate QR</label>
+      <div style="display:flex; gap:8px;">
+        <button id="genQr">Generate QR</button>
+        <button id="copyLink">Copy Link</button>
+      </div>
+
+      <div class="qr-preview" id="qrPreview" style="display:none">
+        <div class="muted">Scan on mobile</div>
+        <img id="qrImage" alt="QR" style="display:block;margin-top:8px;width:150px;height:150px" />
+        <div style="margin-top:8px;word-break:break-all;font-size:12px;color:#ddd" id="linkText"></div>
+      </div>
+
+      <div style="margin-top:16px;color:#bbb;font-size:13px">
+        Tip: Host the creative on a CDN and paste its URL above. For interactive creatives, use an HTML file and make sure it allows iframe embedding or set sandbox accordingly.
+      </div>
+    </div>
+
+    <div class="preview-area">
+      <div style="display:flex;gap:12px;align-items:center;">
+        <h3 style="margin:0">Device Preview</h3>
+        <div class="muted" id="dimText">375 × 812</div>
+      </div>
+
+      <div id="deviceContainer" style="margin-top:8px;">
+        <div class="device" id="device" style="width:375px;height:812px;">
+          <div class="screen" id="screen">
+            <iframe id="previewFrame" src="" sandbox="allow-scripts allow-same-origin"></iframe>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;width:100%;display:flex;gap:8px;justify-content:center">
+        <button id="showVertical">Vertical</button>
+        <button id="showStack">Show multiple sizes</button>
+      </div>
+
+      <div id="multiPreviewArea" style="margin-top:12px;display:none;width:100%;gap:8px;justify-content:center"></div>
+    </div>
+  </div>
+
+<script>
+  // Simple previewer logic
+  const creativeUrlInput = document.getElementById('creativeUrl');
+  const widthInput = document.getElementById('width');
+  const heightInput = document.getElementById('height');
+  const applyBtn = document.getElementById('applyBtn');
+  const rotateBtn = document.getElementById('rotateBtn');
+  const previewFrame = document.getElementById('previewFrame');
+  const device = document.getElementById('device');
+  const dimText = document.getElementById('dimText');
+  const genQr = document.getElementById('genQr');
+  const qrPreview = document.getElementById('qrPreview');
+  const qrImage = document.getElementById('qrImage');
+  const linkText = document.getElementById('linkText');
+  const openNew = document.getElementById('openNew');
+  const copyLink = document.getElementById('copyLink');
+  const presets = document.getElementById('presets');
+
+  // apply preset buttons
+  presets.addEventListener('click', (e) => {
+    if (!e.target.dataset) return;
+    const w = e.target.dataset.w;
+    const h = e.target.dataset.h;
+    if (w && h) {
+      widthInput.value = w;
+      heightInput.value = h;
+      apply();
+    }
+  });
+
+  function updateDeviceSize(w, h) {
+    device.style.width = w + 'px';
+    device.style.height = h + 'px';
+    // scale device to fit container by CSS transform if too big
+    const maxW = 420; // UI limit
+    const scale = Math.min(1, maxW / w);
+    device.style.transform = 'scale(' + scale + ')';
+    dimText.textContent = w + ' × ' + h;
+  }
+
+  function apply() {
+    const url = creativeUrlInput.value.trim();
+    const w = parseInt(widthInput.value,10) || 375;
+    const h = parseInt(heightInput.value,10) || 812;
+    updateDeviceSize(w, h);
+    // For images, set a minimal HTML wrapper if you want them to fit
+    // We'll load the creative directly — assumes the creative URL can be framed.
+    previewFrame.src = url;
+    // show link in QR area if generated
+    lastPreviewUrl = makePreviewUrl(url, w, h);
+  }
+
+  function makePreviewUrl(creative, w, h) {
+    // Simple preview URL that encodes params (production: use short URL / signed token)
+    const u = new URL(location.href);
+    u.pathname = '/preview'; // in production you'd route this path to a static page that reads params
+    u.searchParams.set('creative', creative);
+    u.searchParams.set('w', w);
+    u.searchParams.set('h', h);
+    // In this local demo, we just return location + hash so it can open the same file with params
+    // We'll return a URL pointing to this file with query params for the demo now:
+    const demo = new URL(location.href);
+    demo.searchParams.set('creative', creative);
+    demo.searchParams.set('w', w);
+    demo.searchParams.set('h', h);
+    return demo.toString();
+  }
+
+  applyBtn.addEventListener('click', apply);
+
+  rotateBtn.addEventListener('click', () => {
+    const w = parseInt(widthInput.value,10) || 375;
+    const h = parseInt(heightInput.value,10) || 812;
+    widthInput.value = h;
+    heightInput.value = w;
+    apply();
+  });
+
+  // Generate QR via Google Chart API (easy). In prod use a client-side library like qrcodejs or server-side generator.
+  let lastPreviewUrl = '';
+  genQr.addEventListener('click', () => {
+    if (!lastPreviewUrl) apply();
+    // use google chart temporary (simple):
+    const encoded = encodeURIComponent(lastPreviewUrl);
+    // You can replace the URL below with a library based generator.
+    const qrUrl = `https://chart.googleapis.com/chart?cht=qr&chs=300x300&chl=${encoded}`;
+    qrImage.src = qrUrl;
+    linkText.textContent = lastPreviewUrl;
+    qrPreview.style.display = 'block';
+  });
+
+  openNew.addEventListener('click', () => {
+    if (!lastPreviewUrl) apply();
+    window.open(lastPreviewUrl, '_blank');
+  });
+
+  copyLink.addEventListener('click', async () => {
+    if (!lastPreviewUrl) apply();
+    try {
+      await navigator.clipboard.writeText(lastPreviewUrl);
+      copyLink.textContent = 'Copied!';
+      setTimeout(()=> copyLink.textContent = 'Copy Link', 1200);
+    } catch(e) {
+      alert('Copy failed. Link: ' + lastPreviewUrl);
+    }
+  });
+
+  // Show multiple sizes (quick demo)
+  document.getElementById('showStack').addEventListener('click', () => {
+    const area = document.getElementById('multiPreviewArea');
+    if (area.style.display === 'flex') {
+      area.style.display = 'none';
+      return;
+    }
+    area.style.display = 'flex';
+    area.innerHTML = '';
+    const creative = creativeUrlInput.value;
+    const sizes = [[320,568],[375,812],[412,915],[768,1024]];
+    sizes.forEach(([w,h]) => {
+      const wrap = document.createElement('div');
+      wrap.style.width = (w/2) + 'px';
+      wrap.style.border = '1px solid #222';
+      wrap.style.borderRadius = '8px';
+      wrap.style.overflow = 'hidden';
+      wrap.style.height = (h/2) + 'px';
+      const iframe = document.createElement('iframe');
+      iframe.src = creative;
+      iframe.style.width = '100%';
+      iframe.style.height = '100%';
+      iframe.style.border = '0';
+      wrap.appendChild(iframe);
+      area.appendChild(wrap);
+    });
+  });
+
+  // If the preview page is loaded with params, auto-load creative
+  (function checkUrlParams() {
+    const params = new URLSearchParams(location.search);
+    const c = params.get('creative');
+    const w = params.get('w');
+    const h = params.get('h');
+    if (c) {
+      creativeUrlInput.value = c;
+      if (w) widthInput.value = w;
+      if (h) heightInput.value = h;
+      apply();
+    }
+  })();
+
+  // load default
+  apply();
+</script>
+</body>
+</html>
